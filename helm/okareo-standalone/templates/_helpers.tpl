@@ -72,6 +72,14 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 {{- end -}}
 
+{{- define "okareo-standalone.checkRunnerServiceName" -}}
+{{- printf "%s-check-runner" (include "okareo-standalone.fullname" .) -}}
+{{- end -}}
+
+{{- define "okareo-standalone.checkRunnerUrl" -}}
+{{- printf "http://%s:%v" (include "okareo-standalone.checkRunnerServiceName" .) .Values.checkRunner.service.port -}}
+{{- end -}}
+
 {{- define "okareo-standalone.secretName" -}}
 {{- if .Values.secrets.existingSecretName -}}
 {{- .Values.secrets.existingSecretName -}}

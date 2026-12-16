@@ -254,6 +254,10 @@ spec:
                   key: OKAREO_APP_DOMAIN
             - name: AIRGAP_WEBHOOK_NOTIFICATIONS_ENABLED
               value: {{ ternary "true" "false" .Values.services.airgapWebhookNotificationsEnabled | quote }}
+            {{- if .Values.checkRunner.enabled }}
+            - name: CHECK_RUNNER_BASE_URL
+              value: {{ include "okareo-standalone.checkRunnerUrl" . | quote }}
+            {{- end }}
             {{- if $proxyEnabledForServices }}
             {{- with .Values.proxy.httpProxy }}
             - name: HTTP_PROXY

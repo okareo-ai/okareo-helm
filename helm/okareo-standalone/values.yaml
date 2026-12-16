@@ -12,6 +12,11 @@ images:
     repository: okareoartifacts/appservices
     tag: v0.0.31
     pullPolicy: IfNotPresent
+  checkRunner:
+    # Keep the same tag as images.services: the backend calls the Check runner of its own release.
+    repository: okareoartifacts/check-runner
+    tag: v0.0.31
+    pullPolicy: IfNotPresent
   db:
     repository: postgres
     tag: "16.1"
@@ -210,6 +215,34 @@ services:
   extraVolumeMounts: []
   extraVolumes: []
   extraContainers: []
+
+checkRunner:
+  # Runs code-based Checks in its own pod, with no secrets and no network access out of the pod.
+  # Renders only in a release with services.enabled=true. When off, code-based Checks are not available.
+  enabled: false
+  replicaCount: 1
+  strategy:
+    # Match services rollout defaults for small fixed pools.
+    # Prevents deadlock when anti-affinity leaves no room for surge pods.
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  service:
+    # The Service is always ClusterIP: only the backend pods may connect.
+    port: 8080
+  resources:
+    # The server holds about 260 MB of loaded libraries.
+    # Each Check may use up to 128 MB, and several Checks run at the same time.
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: 2000m
+      memory: 2Gi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 db:
   enabled: false

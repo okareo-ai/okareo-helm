@@ -179,6 +179,47 @@ config:
       allowedOrigins: https://app.example.com
 ```
 
+## Check runner
+
+The Check runner runs code-based Checks. It runs them in its own pod, apart from the backend
+(`services`). The chart gives the Check runner container no secrets, no environment variables and
+no volumes. A NetworkPolicy blocks all network connections from the pod.
+
+The Check runner is off by default. When it is off, code-based Checks are not available.
+Everything else works.
+
+To turn it on, set this value:
+
+```yaml
+checkRunner:
+  enabled: true
+```
+
+The chart then adds these objects to the release:
+
+- A Deployment and a ClusterIP Service named `<fullname>-check-runner`, on port `8080`.
+- A NetworkPolicy. It lets only the backend pods of the same release connect to port `8080`. It
+  blocks all connections from the Check runner pods.
+- The `CHECK_RUNNER_BASE_URL` variable on the backend pods. It holds the URL of the Check runner
+  Service: `http://<fullname>-check-runner:8080`.
+
+The chart adds the Check runner only to a release that also runs the backend
+(`services.enabled=true`).
+
+The NetworkPolicy works only if the cluster's network plugin enforces NetworkPolicy, for example
+Calico or Cilium. If the plugin does not enforce it, Kubernetes accepts the NetworkPolicy and does
+not apply it.
+
+The pod runs as a non-root user, with a read-only root file system, no Linux capabilities and the
+container runtime's default seccomp profile. These settings are fixed in the chart.
+
+Other values:
+
+- `images.checkRunner.repository`, `images.checkRunner.tag`, `images.checkRunner.pullPolicy`
+- `checkRunner.replicaCount`, `checkRunner.strategy`
+- `checkRunner.resources` (default limit: `2Gi` memory)
+- `checkRunner.nodeSelector`, `checkRunner.tolerations`, `checkRunner.affinity`
+
 ## Example: services-only chart deployment
 
 ```bash
