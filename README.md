@@ -21,14 +21,21 @@ The Kubernetes deployment can be achieved via GitHub Actions or the CLI. Quick s
   - `deploy/values/nats-4node.servicepool.example.yaml`
 - Runtime values content is prepared for `OKAREO_VALUES_YAML` / `OKAREO_VALUES_YAML_B64`:
   - Start from `examples/okareo-values.example.yaml`.
-  - Replace required placeholders (at minimum tenant fields and model configuration placeholders such as `<TENANT_ID>`, `<DISPLAY_NAME>`, `<OKAREO_AIRGAP_TOKEN>`, and Azure model/resource placeholders).
+  - Replace required placeholders (at minimum tenant fields and model configuration placeholders such as `<TENANT_ID>`, `<DISPLAY_NAME>`, `<OKAREO_AIRGAP_TOKEN>`, and the Azure placeholders `<AZURE_RESOURCE_NAME>`, `<your-evaluator-deployment-name>`, `<your-embedding-deployment-name>` and `<your-driver-deployment-name>`).
+  - For a new install, you make the tenant ID, the signing key and the airgap token. An install that already runs keeps its tenant ID. It also keeps its signing key, unless you move it to SSO. See [Make the signing key and the airgap token](./deploy_aks.md#make-the-signing-key-and-the-airgap-token).
+  - If you move a running install to SSO, a new signing key is required. See [Make a new signing key for a move to SSO](./helm/okareo-standalone/README.md#make-a-new-signing-key-for-a-move-to-sso).
   - Store the finalized file in GitHub Variables as plain YAML (`OKAREO_VALUES_YAML`) or base64 (`OKAREO_VALUES_YAML_B64`).
   - Recommended (base64):
-    - `base64 -i okareo-values.yaml | tr -d '\n' | gh variable set OKAREO_VALUES_YAML_B64 --repo <org>/<repo> --body-file -`
+    - `base64 < okareo-values.yaml | tr -d '\n' | gh variable set OKAREO_VALUES_YAML_B64 --repo <org>/<repo>`
   - Alternative (plain YAML):
-    - `gh variable set OKAREO_VALUES_YAML --repo <org>/<repo> --body-file okareo-values.yaml`
+    - `gh variable set OKAREO_VALUES_YAML --repo <org>/<repo> < okareo-values.yaml`
 - Kubernetes app secret requirement:
   - `okareo-app-secrets` must include key `OKAREO_JWT_PRIVATE_KEY` (used by backend services runtime).
+- Simulations:
+  - The chart sets the backend settings that the simulation worker needs. To override them, see [Simulations](./helm/okareo-standalone/README.md#simulations).
+  - The Driver needs the `default_driver_model` entry in `modelConfig.modelJson`.
+  - If a Target has a credential, set the [encryption keys](./helm/okareo-standalone/README.md#targets-with-a-credential).
+  - After the deploy, run a text simulation with one Scenario row and confirm that it finishes. If it fails, see [the check](./helm/okareo-standalone/README.md#check-that-simulations-run).
 - Cross-cluster frontend overlay is configured before frontend run:
   - Set `crossClusterApi.endpointIP` in `deploy/values/cluster-frontend-hostbased-crosscluster.example.yaml` to the backend services LoadBalancer IP.
   - Set `crossClusterNats.endpointIP` in `deploy/values/cluster-frontend-hostbased-crosscluster.example.yaml` to the backend NATS LoadBalancer IP.

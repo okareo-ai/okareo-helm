@@ -14,6 +14,10 @@ data:
   OKAREO_STANDALONE_AUTH_MODE: {{ .Values.config.standaloneAuthMode | quote }}
   DISABLE_TELEMETRY: {{ ternary "1" "" .Values.config.disableTelemetry | quote }}
   TASK_LISTENER_ENABLED: {{ .Values.config.taskListenerEnabled | quote }}
+  {{- if .Values.services.enabled }}
+  EVALUATION_LISTENER_ENABLED: {{ dig "evaluationListenerEnabled" "true" .Values.config | quote }}
+  CONVERSATION_RUNNER_URL: {{ printf "http://localhost:%v" .Values.services.service.port | quote }}
+  {{- end }}
   TRACE_THREAD_POOL_SIZE: {{ .Values.config.traceThreadPoolSize | quote }}
   OKAREO_API_GATEWAY: {{ .Values.config.okareoApiGateway | quote }}
   OKAREO_APP_DOMAIN: {{ .Values.config.okareoAppDomain | quote }}

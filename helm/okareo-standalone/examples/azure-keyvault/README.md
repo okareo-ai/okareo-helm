@@ -17,6 +17,12 @@ Use any naming convention you want. The helper script in this folder defaults to
 - `vllm-api-key`
 - `okareo-jwt-private-key`
 
+Store the signing key that the install uses. Do not make a second key here. The airgap token works only with the key that signed it.
+Before you run the commands, set `OKAREO_JWT_PRIVATE_KEY` in the same shell:
+
+- **New install:** Use the key from [Make the signing key and the airgap token](../../../../deploy_aks.md#make-the-signing-key-and-the-airgap-token).
+- **Running install:** Use the key that the install uses now.
+
 Example creation commands:
 
 ```bash
@@ -29,8 +35,32 @@ az keyvault secret set --vault-name "$KEYVAULT_NAME" --name database-url --value
 az keyvault secret set --vault-name "$KEYVAULT_NAME" --name tenant-db --value "postgresql+psycopg2://<DB_USER>:<DB_PASSWORD>@<DB_HOST>:5432/<DB_NAME>?sslmode=require"
 az keyvault secret set --vault-name "$KEYVAULT_NAME" --name eval-api-key --value "<EVAL_API_KEY>"
 az keyvault secret set --vault-name "$KEYVAULT_NAME" --name vllm-api-key --value "sk-none"
-az keyvault secret set --vault-name "$KEYVAULT_NAME" --name okareo-jwt-private-key --value "$(openssl genrsa 2048 | openssl base64 -A)"
+az keyvault secret set --vault-name "$KEYVAULT_NAME" --name okareo-jwt-private-key --value "${OKAREO_JWT_PRIVATE_KEY:?set the signing key first}"
 ```
+
+If a Target has a credential, the backend also needs two encryption settings. Without such a Target, skip this part.
+The script copies these two secrets when they are in the vault:
+
+- `provider-secret-keys`
+- `provider-secret-active-key-version`
+
+**Warning: if the install already has an encryption key, do not make a new one.** Store the key that it uses now. A new key cannot read the saved credentials.
+
+```bash
+az keyvault secret set --vault-name "$KEYVAULT_NAME" --name provider-secret-keys --value "{\"v1\":\"$(openssl rand -base64 32)\"}"
+az keyvault secret set --vault-name "$KEYVAULT_NAME" --name provider-secret-active-key-version --value "v1"
+```
+
+Then add the Kubernetes Secret to your values file. Without these lines, the backend does not get the two settings:
+
+```yaml
+services:
+  extraEnvFrom:
+    - secretRef:
+        name: okareo-app-secrets
+```
+
+For more about these settings, see [Targets with a credential](../../README.md#targets-with-a-credential).
 
 ## 2) Sync Key Vault values into a Kubernetes Secret
 
@@ -70,6 +100,8 @@ export K8S_SECRET_NAME="okareo-app-secrets"
 
 bash helm/okareo-standalone/examples/azure-keyvault/validate_k8s_secret_keys.sh
 ```
+
+If the two encryption settings are not in the Secret, the script prints `OPTIONAL, NOT SET` for each one and does not fail.
 
 ## Rotation behavior
 

@@ -79,3 +79,20 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- printf "%s-secrets" (include "okareo-standalone.fullname" .) -}}
 {{- end -}}
 {{- end -}}
+
+{{- define "okareo-standalone.internalServiceTokenSecretName" -}}
+{{- printf "%s-internal-service-token" (include "okareo-standalone.fullname" .) -}}
+{{- end -}}
+
+{{- /* Call with (list . "ENV_NAME"). Returns "true" when services.extraEnv sets that name, else "". */ -}}
+{{- define "okareo-standalone.servicesExtraEnvHas" -}}
+{{- $root := index . 0 -}}
+{{- $envName := index . 1 -}}
+{{- $found := "" -}}
+{{- range $root.Values.services.extraEnv -}}
+{{- if and (kindIs "map" .) (eq (default "" .name) $envName) -}}
+{{- $found = "true" -}}
+{{- end -}}
+{{- end -}}
+{{- $found -}}
+{{- end -}}

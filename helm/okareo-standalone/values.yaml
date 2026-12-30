@@ -62,12 +62,13 @@ ingress:
         paths:
           - path: /v0
             pathType: Prefix
-          - path: /auth
+          - path: /v1
             pathType: Prefix
           - path: /docs
             pathType: Prefix
+          # Some ingress-nginx versions refuse a path with a dot when its type is Prefix or Exact.
           - path: /openapi.json
-            pathType: Prefix
+            pathType: ImplementationSpecific
     tls: []
 
 crossClusterApi:
@@ -109,8 +110,9 @@ ingressNginxTcp:
             pathType: Prefix
           - path: /docs
             pathType: Prefix
+          # Some ingress-nginx versions refuse a path with a dot when its type is Prefix or Exact.
           - path: /openapi.json
-            pathType: Prefix
+            pathType: ImplementationSpecific
     tls: []
 
 frontend:
@@ -145,6 +147,7 @@ proxy:
   enabled: false
   httpProxy: ""
   httpsProxy: ""
+  # For the backend, the chart adds localhost and 127.0.0.1 to this list.
   noProxy: ""
   includeLowercase: true
   components:
@@ -205,6 +208,9 @@ services:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # The chart sets GCE_METADATA_IP=127.0.0.1 and GCE_METADATA_DETECT_RETRIES=1 on the backend.
+  # The backend then does not use a Google identity token when it calls itself for a simulation.
+  # To use Google's metadata server, set both names here: "169.254.169.254" and "3".
   extraEnv: []
   extraEnvFrom: []
   extraVolumeMounts: []
@@ -294,17 +300,29 @@ secrets:
   tenantDb: ""
   evalApiKey: ""
   vllmApiKey: sk-none
+  # Your own signing key. Make it with: openssl genrsa 2048 | openssl base64 -A
   okareoJwtPrivateKey: ""
   ssoClientSecret: ""
+  # Token the backend uses to call itself when it runs a simulation.
+  # Leave blank: the chart makes a random token and keeps it across upgrades.
+  # The chart stores it in its own Secret, also when create=false.
+  internalServiceToken: ""
 
 config:
+  # The tenant ID is any unique text that you choose. Use the same ID in both lists.
+  # If the install already runs, keep its tenant ID. A new ID makes a new, empty organization.
+  # The token is a JWT that you sign with your own signing key (OKAREO_JWT_PRIVATE_KEY).
+  # deploy_aks.md, "Make the signing key and the airgap token", has the commands.
   frontendTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>","token":"<JWT>"}]'
   servicesTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>"}]'
+  # The backend reads its models from modelConfig.modelJson, not from these two names.
   evalModelName: azure/<your-evaluator-deployment-name>
   embeddingModelName: azure/<your-embedding-deployment-name>
   airgapOnly: "TRUE"
   standaloneAuthMode: "airgap"
   taskListenerEnabled: "true"
+  # The backend runs text simulations only when this is "true".
+  evaluationListenerEnabled: "true"
   traceThreadPoolSize: "4"
   disableTelemetry: true
   okareoApiGateway: ""
@@ -322,24 +340,45 @@ modelConfig:
   enabled: true
   mountPath: /app/model
   configPath: /app/model/model.json
+  # The backend finds each model by its model_id. Keep the three model_id values.
+  # The Driver of a simulation uses default_driver_model.
   modelJson: |
     {
       "evaluation_models": [
         {
-          "provider": "azure",
-          "model_name": "azure/<your-evaluator-deployment-name>",
+          "providerName": "azure",
+          "providerDisplayName": "Azure OpenAI (Evaluation + Embeddings)",
           "api_key": "EVAL_API_KEY",
           "api_base": "https://<AZURE_RESOURCE_NAME>.openai.azure.com/",
-          "api_version": "2024-02-01"
+          "api_version": "2024-12-01-preview",
+          "models": [
+            {
+              "model_id": "text_eval_model",
+              "name": "azure/<your-evaluator-deployment-name>",
+              "displayName": "Evaluator"
+            },
+            {
+              "model_id": "text_embedding_eval_model",
+              "name": "azure/<your-embedding-deployment-name>",
+              "displayName": "Embeddings"
+            }
+          ]
         }
       ],
-      "embedding_models": [
+      "driver_models": [
         {
-          "provider": "azure",
-          "model_name": "azure/<your-embedding-deployment-name>",
+          "providerName": "azure",
+          "providerDisplayName": "Azure OpenAI (Driver)",
           "api_key": "EVAL_API_KEY",
           "api_base": "https://<AZURE_RESOURCE_NAME>.openai.azure.com/",
-          "api_version": "2024-02-01"
+          "api_version": "2024-12-01-preview",
+          "models": [
+            {
+              "model_id": "default_driver_model",
+              "name": "azure/<your-driver-deployment-name>",
+              "displayName": "Driver"
+            }
+          ]
         }
       ]
     }

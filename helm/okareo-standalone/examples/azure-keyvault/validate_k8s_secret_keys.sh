@@ -16,6 +16,12 @@ required_keys=(
   OKAREO_JWT_PRIVATE_KEY
 )
 
+# The backend needs these only for a Target with a credential.
+optional_keys=(
+  PROVIDER_SECRET_KEYS
+  PROVIDER_SECRET_ACTIVE_KEY_VERSION
+)
+
 echo "Checking secret '$K8S_SECRET_NAME' in namespace '$AKS_NAMESPACE'..."
 
 if ! kubectl -n "$AKS_NAMESPACE" get secret "$K8S_SECRET_NAME" >/dev/null 2>&1; then
@@ -28,6 +34,14 @@ for key in "${required_keys[@]}"; do
   if ! kubectl -n "$AKS_NAMESPACE" get secret "$K8S_SECRET_NAME" -o "jsonpath={.data.$key}" | grep -q .; then
     echo "MISSING: $key"
     missing=1
+  else
+    echo "OK: $key"
+  fi
+done
+
+for key in "${optional_keys[@]}"; do
+  if ! kubectl -n "$AKS_NAMESPACE" get secret "$K8S_SECRET_NAME" -o "jsonpath={.data.$key}" | grep -q .; then
+    echo "OPTIONAL, NOT SET: $key"
   else
     echo "OK: $key"
   fi
