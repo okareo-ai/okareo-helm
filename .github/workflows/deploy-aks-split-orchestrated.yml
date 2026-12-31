@@ -258,21 +258,21 @@ jobs:
           fi
 
           NATS_SVC="$(python - <<'PY'
-import json, os, subprocess
-ns = os.environ["NAMESPACE"]
-release = os.environ["NATS_RELEASE"]
-data = json.loads(subprocess.check_output(["kubectl", "-n", ns, "get", "svc", "-o", "json"], text=True))
-matches = []
-for item in data.get("items", []):
-    labels = item.get("metadata", {}).get("labels", {})
-    if labels.get("app.kubernetes.io/instance") != release:
-        continue
-    ports = item.get("spec", {}).get("ports", [])
-    if any(int(port.get("port", 0)) == 4222 for port in ports):
-        matches.append(item.get("metadata", {}).get("name", ""))
-matches = sorted([m for m in matches if m])
-print(matches[0] if matches else "")
-PY
+          import json, os, subprocess
+          ns = os.environ["NAMESPACE"]
+          release = os.environ["NATS_RELEASE"]
+          data = json.loads(subprocess.check_output(["kubectl", "-n", ns, "get", "svc", "-o", "json"], text=True))
+          matches = []
+          for item in data.get("items", []):
+              labels = item.get("metadata", {}).get("labels", {})
+              if labels.get("app.kubernetes.io/instance") != release:
+                  continue
+              ports = item.get("spec", {}).get("ports", [])
+              if any(int(port.get("port", 0)) == 4222 for port in ports):
+                  matches.append(item.get("metadata", {}).get("name", ""))
+          matches = sorted([m for m in matches if m])
+          print(matches[0] if matches else "")
+          PY
           )"
           if [ -z "$NATS_SVC" ]; then
             echo "Could not resolve NATS Service for release $NATS_RELEASE"
@@ -333,68 +333,68 @@ PY
         run: |
           set -euo pipefail
           python - <<'PY'
-import os
-import yaml
+          import os
+          import yaml
 
-template_path = os.environ["FRONTEND_OVERLAY_TEMPLATE"]
-rendered_path = os.environ["FRONTEND_OVERLAY_RENDERED"]
-services_ip = os.environ["BACKEND_SERVICES_IP"]
-nats_ip = os.environ["BACKEND_NATS_IP"]
+          template_path = os.environ["FRONTEND_OVERLAY_TEMPLATE"]
+          rendered_path = os.environ["FRONTEND_OVERLAY_RENDERED"]
+          services_ip = os.environ["BACKEND_SERVICES_IP"]
+          nats_ip = os.environ["BACKEND_NATS_IP"]
 
-with open(template_path, encoding="utf-8") as f:
-    values = yaml.safe_load(f) or {}
+          with open(template_path, encoding="utf-8") as f:
+              values = yaml.safe_load(f) or {}
 
-values.setdefault("crossClusterApi", {})["endpointIP"] = services_ip
-values.setdefault("crossClusterNats", {})["endpointIP"] = nats_ip
+          values.setdefault("crossClusterApi", {})["endpointIP"] = services_ip
+          values.setdefault("crossClusterNats", {})["endpointIP"] = nats_ip
 
-config = values.setdefault("config", {})
+          config = values.setdefault("config", {})
 
-app_host = os.environ.get("FRONTEND_APP_HOST", "").strip()
-api_host = os.environ.get("FRONTEND_API_HOST", "").strip()
-app_tls = os.environ.get("FRONTEND_TLS_SECRET_APP", "").strip()
-api_tls = os.environ.get("FRONTEND_TLS_SECRET_API", "").strip()
+          app_host = os.environ.get("FRONTEND_APP_HOST", "").strip()
+          api_host = os.environ.get("FRONTEND_API_HOST", "").strip()
+          app_tls = os.environ.get("FRONTEND_TLS_SECRET_APP", "").strip()
+          api_tls = os.environ.get("FRONTEND_TLS_SECRET_API", "").strip()
 
-if app_host:
-    config["okareoAppDomain"] = f"https://{app_host}"
-    ingress_frontend = ((values.setdefault("ingress", {})).setdefault("frontend", {}))
-    hosts = ingress_frontend.setdefault("hosts", [{}])
-    if not hosts:
-        hosts.append({})
-    hosts[0]["host"] = app_host
-    tls = ingress_frontend.setdefault("tls", [{}])
-    if not tls:
-        tls.append({})
-    tls[0]["hosts"] = [app_host]
+          if app_host:
+              config["okareoAppDomain"] = f"https://{app_host}"
+              ingress_frontend = ((values.setdefault("ingress", {})).setdefault("frontend", {}))
+              hosts = ingress_frontend.setdefault("hosts", [{}])
+              if not hosts:
+                  hosts.append({})
+              hosts[0]["host"] = app_host
+              tls = ingress_frontend.setdefault("tls", [{}])
+              if not tls:
+                  tls.append({})
+              tls[0]["hosts"] = [app_host]
 
-if api_host:
-    config["okareoApiGateway"] = f"https://{api_host}"
-    ingress_services = ((values.setdefault("ingress", {})).setdefault("services", {}))
-    hosts = ingress_services.setdefault("hosts", [{}])
-    if not hosts:
-        hosts.append({})
-    hosts[0]["host"] = api_host
-    tls = ingress_services.setdefault("tls", [{}])
-    if not tls:
-        tls.append({})
-    tls[0]["hosts"] = [api_host]
+          if api_host:
+              config["okareoApiGateway"] = f"https://{api_host}"
+              ingress_services = ((values.setdefault("ingress", {})).setdefault("services", {}))
+              hosts = ingress_services.setdefault("hosts", [{}])
+              if not hosts:
+                  hosts.append({})
+              hosts[0]["host"] = api_host
+              tls = ingress_services.setdefault("tls", [{}])
+              if not tls:
+                  tls.append({})
+              tls[0]["hosts"] = [api_host]
 
-if app_tls:
-    ingress_frontend = ((values.setdefault("ingress", {})).setdefault("frontend", {}))
-    tls = ingress_frontend.setdefault("tls", [{}])
-    if not tls:
-        tls.append({})
-    tls[0]["secretName"] = app_tls
+          if app_tls:
+              ingress_frontend = ((values.setdefault("ingress", {})).setdefault("frontend", {}))
+              tls = ingress_frontend.setdefault("tls", [{}])
+              if not tls:
+                  tls.append({})
+              tls[0]["secretName"] = app_tls
 
-if api_tls:
-    ingress_services = ((values.setdefault("ingress", {})).setdefault("services", {}))
-    tls = ingress_services.setdefault("tls", [{}])
-    if not tls:
-        tls.append({})
-    tls[0]["secretName"] = api_tls
+          if api_tls:
+              ingress_services = ((values.setdefault("ingress", {})).setdefault("services", {}))
+              tls = ingress_services.setdefault("tls", [{}])
+              if not tls:
+                  tls.append({})
+              tls[0]["secretName"] = api_tls
 
-with open(rendered_path, "w", encoding="utf-8") as f:
-    yaml.safe_dump(values, f, sort_keys=False)
-PY
+          with open(rendered_path, "w", encoding="utf-8") as f:
+              yaml.safe_dump(values, f, sort_keys=False)
+          PY
 
       - name: Deploy untrusted frontend release
         run: |

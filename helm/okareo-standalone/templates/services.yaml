@@ -240,6 +240,36 @@ spec:
                 configMapKeyRef:
                   name: {{ include "okareo-standalone.fullname" . }}-config
                   key: TASK_LISTENER_ENABLED
+            {{- if not (include "okareo-standalone.servicesExtraEnvHas" (list . "EVALUATION_LISTENER_ENABLED")) }}
+            - name: EVALUATION_LISTENER_ENABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "okareo-standalone.fullname" . }}-config
+                  key: EVALUATION_LISTENER_ENABLED
+            {{- end }}
+            {{- if not (include "okareo-standalone.servicesExtraEnvHas" (list . "CONVERSATION_RUNNER_URL")) }}
+            - name: CONVERSATION_RUNNER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "okareo-standalone.fullname" . }}-config
+                  key: CONVERSATION_RUNNER_URL
+            {{- end }}
+            {{- if not (include "okareo-standalone.servicesExtraEnvHas" (list . "INTERNAL_SERVICE_TOKEN")) }}
+            - name: INTERNAL_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "okareo-standalone.internalServiceTokenSecretName" . }}
+                  key: INTERNAL_SERVICE_TOKEN
+            {{- end }}
+            {{- /* These two stop the lookup of a Google identity token, so the backend uses INTERNAL_SERVICE_TOKEN. */}}
+            {{- if not (include "okareo-standalone.servicesExtraEnvHas" (list . "GCE_METADATA_IP")) }}
+            - name: GCE_METADATA_IP
+              value: "127.0.0.1"
+            {{- end }}
+            {{- if not (include "okareo-standalone.servicesExtraEnvHas" (list . "GCE_METADATA_DETECT_RETRIES")) }}
+            - name: GCE_METADATA_DETECT_RETRIES
+              value: "1"
+            {{- end }}
             - name: TRACE_THREAD_POOL_SIZE
               valueFrom:
                 configMapKeyRef:
@@ -263,13 +293,12 @@ spec:
             - name: HTTPS_PROXY
               value: {{ . | quote }}
             {{- end }}
-            {{- with .Values.proxy.noProxy }}
+            {{- if not (or (include "okareo-standalone.servicesExtraEnvHas" (list . "NO_PROXY")) (include "okareo-standalone.servicesExtraEnvHas" (list . "no_proxy"))) }}
+            {{- $noProxy := join "," (compact (list .Values.proxy.noProxy "localhost" "127.0.0.1")) }}
             - name: NO_PROXY
-              value: {{ . | quote }}
-            {{- if $.Values.proxy.includeLowercase }}
+              value: {{ $noProxy | quote }}
             - name: no_proxy
-              value: {{ . | quote }}
-            {{- end }}
+              value: {{ $noProxy | quote }}
             {{- end }}
             {{- end }}
             {{- if $customCaEnabled }}

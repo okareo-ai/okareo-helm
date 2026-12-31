@@ -7,6 +7,10 @@ images:
   services:
     tag: v0.0.31
 
+# Create the Secret okareo-registry with your registry sign-in before you install. The GitHub workflows create it.
+imagePullSecrets:
+  - name: okareo-registry
+
 secrets:
   create: false
   existingSecretName: okareo-app-secrets
@@ -14,14 +18,19 @@ secrets:
 services:
   runtimeSecrets:
     source: secretKeyRef
-  # Optional OIDC SSO settings for backend services:
+  # Optional settings for backend services. Keep all entries in one extraEnv list. Helm keeps only the last list.
+  # To use an entry, remove "# " (the "#" and the space after it) from its lines and from "extraEnv:".
   # extraEnv:
+  #   # OIDC SSO. Also set the frontend entry below, and delete "token" from config.frontendTenantsJson.
   #   - name: OKAREO_STANDALONE_AUTH_MODE
   #     value: sso
   #   - name: SSO_ISSUER_URL
   #     value: https://<OIDC_ISSUER_URL>
   #   - name: SSO_CLIENT_ID
   #     value: <OIDC_CLIENT_ID>
+  #   # Needed when the app and the API have different hostnames. Use the parent domain of both.
+  #   - name: SSO_COOKIE_DOMAIN
+  #     value: example.com
   #   - name: SSO_SCOPES
   #     value: openid email profile
   #   - name: SSO_SESSION_MAX_SEC
@@ -30,16 +39,14 @@ services:
   #     value: groups
   #   - name: SSO_ALLOWED_VALUES
   #     value: okareo-users,okareo-admins
-  # Custom endpoint TLS verification defaults to enabled.
-  # Dev-only self-signed escape hatch (temporary):
-  # extraEnv:
+  #   # Development only: accept a self-signed certificate on a custom endpoint. The default checks certificates.
   #   - name: OKAREO_CUSTOM_ENDPOINT_SSL_VERIFY
   #     value: "false"
   #   - name: VERIFY_CUSTOM_ENDPOINT_SSL_CERT
   #     value: "false"
 
 frontend:
-  # Optional OIDC SSO setting for frontend:
+  # Optional OIDC SSO setting for frontend. Replace the line "extraEnv: []" with these three lines:
   # extraEnv:
   #   - name: OKAREO_STANDALONE_AUTH_MODE
   #     value: sso
@@ -47,13 +54,25 @@ frontend:
   extraEnvFrom: []
 
 config:
+  # The tenant ID is any unique text that you choose. Use the same ID in both lists.
+  # If the install already runs, keep its tenant ID. A new ID makes a new, empty organization.
+  # The token is a JWT that you sign with your own signing key (OKAREO_JWT_PRIVATE_KEY).
+  # deploy_aks.md, "Make the signing key and the airgap token", has the commands.
+  # Warning: with SSO, delete "token" from frontendTenantsJson.
+  # If the token stays, the app lets in every visitor as an Admin, without SSO.
+  # If you move a running install to SSO, a new signing key is also required. The old token works until the key changes.
+  # helm/okareo-standalone/README.md, "Make a new signing key for a move to SSO", has the steps.
+  # With SSO, use this line:
+  # frontendTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>"}]'
   frontendTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>","token":"<OKAREO_AIRGAP_TOKEN>"}]'
   servicesTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>"}]'
-  evalModelName: "azure/<your-evaluator-deployment-name>"
-  embeddingModelName: "azure/<your-embedding-deployment-name>"
   taskListenerEnabled: "true"
   traceThreadPoolSize: "4"
   disableTelemetry: true
+  # If you use the workflow deploy-aks-standalone.yml, leave both empty. The workflow finds the addresses.
+  # For any other install, set both. The app does not work if they are empty. Do not put a slash at the end.
+  #   okareoApiGateway: "https://<API_DOMAIN>"
+  #   okareoAppDomain: "https://<APP_DOMAIN>"
   okareoApiGateway: ""
   okareoAppDomain: ""
 
@@ -73,24 +92,45 @@ redis:
     port: 6379
 
 modelConfig:
+  # The backend finds each model by its model_id. Keep the three model_id values.
+  # The Driver of a simulation uses default_driver_model.
   modelJson: |
     {
       "evaluation_models": [
         {
-          "provider": "azure",
-          "model_name": "azure/<your-evaluator-deployment-name>",
+          "providerName": "azure",
+          "providerDisplayName": "Azure OpenAI (Evaluation + Embeddings)",
           "api_key": "EVAL_API_KEY",
           "api_base": "https://<AZURE_RESOURCE_NAME>.openai.azure.com/",
-          "api_version": "2024-02-01"
+          "api_version": "2024-12-01-preview",
+          "models": [
+            {
+              "model_id": "text_eval_model",
+              "name": "azure/<your-evaluator-deployment-name>",
+              "displayName": "Evaluator"
+            },
+            {
+              "model_id": "text_embedding_eval_model",
+              "name": "azure/<your-embedding-deployment-name>",
+              "displayName": "Embeddings"
+            }
+          ]
         }
       ],
-      "embedding_models": [
+      "driver_models": [
         {
-          "provider": "azure",
-          "model_name": "azure/<your-embedding-deployment-name>",
+          "providerName": "azure",
+          "providerDisplayName": "Azure OpenAI (Driver)",
           "api_key": "EVAL_API_KEY",
           "api_base": "https://<AZURE_RESOURCE_NAME>.openai.azure.com/",
-          "api_version": "2024-02-01"
+          "api_version": "2024-12-01-preview",
+          "models": [
+            {
+              "model_id": "default_driver_model",
+              "name": "azure/<your-driver-deployment-name>",
+              "displayName": "Driver"
+            }
+          ]
         }
       ]
     }

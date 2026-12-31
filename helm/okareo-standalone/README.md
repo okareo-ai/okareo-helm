@@ -86,9 +86,135 @@ Relevant values:
 - `crossClusterNats.*`
 - `ingressNginxTcp.*`
 
+## Simulations
+
+Text and web simulations use a queue in Redis. A worker in the backend pod reads each simulation from that queue.
+The worker then sends each conversation to the same pod over HTTP.
+Phone simulations do not use this queue by default.
+
+The chart sets the backend settings that the worker needs. You do not need to set them.
+
+The chart settings cover text simulations. A web simulation also needs a `perception_model` entry in the
+model configuration (a model that reads images) and a browser host. The chart does not set these up.
+
+| Backend env | Chart default | Override |
+|---|---|---|
+| `EVALUATION_LISTENER_ENABLED` | `true` | `config.evaluationListenerEnabled` |
+| `CONVERSATION_RUNNER_URL` | `http://localhost:<services.service.port>` | `services.extraEnv` |
+| `INTERNAL_SERVICE_TOKEN` | a random token | `secrets.internalServiceToken` |
+| `GCE_METADATA_IP` | `127.0.0.1` | `services.extraEnv` |
+| `GCE_METADATA_DETECT_RETRIES` | `1` | `services.extraEnv` |
+
+- The chart keeps the token in its own Secret, `<release-fullname>-internal-service-token`.
+  Do not add the token to `secrets.existingSecretName`.
+- `helm upgrade` keeps the same token.
+- If your tool renders the chart with `helm template`, each render makes a new token.
+  Set `secrets.internalServiceToken` to keep one value.
+- If `services.extraEnv` sets one of these names, the chart uses your entry and leaves out its own.
+  Use this to read the token from your own Secret.
+- If the backend uses the proxy, the chart adds `localhost` and `127.0.0.1` to `NO_PROXY` and `no_proxy`.
+  If `services.extraEnv` sets one of these two names, the chart leaves out both. Include `localhost` in your list.
+
+### Google Cloud
+
+On a Google Cloud host, the worker can get a Google identity token. The simulation runner refuses that token.
+The two `GCE_METADATA_*` settings stop the token lookup. The worker then uses `INTERNAL_SERVICE_TOKEN`.
+
+If the backend must use Google's metadata server, set both names in `services.extraEnv`.
+Do not do this on a Google Cloud host that runs text simulations. The runner refuses the worker's calls.
+
+```yaml
+services:
+  extraEnv:
+    - name: GCE_METADATA_IP
+      value: "169.254.169.254"
+    - name: GCE_METADATA_DETECT_RETRIES
+      value: "3"
+```
+
+### The Driver model
+
+The Driver needs a model with the `model_id` `default_driver_model`.
+Put it in the `driver_models` section of `modelConfig.modelJson`. The default value shows the shape.
+
+### Targets with a credential
+
+If a Target has a credential, the backend needs two more settings. It uses them to encrypt the credential.
+
+- `PROVIDER_SECRET_KEYS`: a JSON object that maps a key version to a key, `{"v1":"<base64 of 32 random bytes>"}`.
+- `PROVIDER_SECRET_ACTIVE_KEY_VERSION`: the key version that encrypts new credentials, for example `v1`.
+
+1. Create a Secret with both settings:
+
+   ```bash
+   KEY="$(openssl rand -base64 32)"
+   kubectl -n okareo create secret generic okareo-target-credential-keys \
+     --from-literal=PROVIDER_SECRET_KEYS="{\"v1\":\"${KEY}\"}" \
+     --from-literal=PROVIDER_SECRET_ACTIVE_KEY_VERSION=v1
+   ```
+
+   You can keep both settings in your app Secret instead, as `examples/okareo-app-secrets.example.yaml` shows.
+   Make the key with `openssl rand -base64 32`. In step 3, use the name of your app Secret.
+
+2. Back up the key. Without it, the backend cannot read the saved credentials.
+3. Add the Secret to your values file:
+
+   ```yaml
+   services:
+     extraEnvFrom:
+       - secretRef:
+           name: okareo-target-credential-keys
+   ```
+
+4. Run `helm upgrade` with your values files.
+
+### Check that simulations run
+
+1. Run a text simulation with one Scenario row.
+2. Confirm that the simulation finishes.
+3. If it fails, read the failure message on the simulation.
+4. If the message does not give the cause, search the backend log:
+
+   ```bash
+   kubectl -n okareo logs -l app.kubernetes.io/component=services --tail=-1 \
+     | grep -E "run_conversation (dispatch attempt|failed)|worker (TestRunException|exception)"
+   ```
+
+5. If it stays in progress, check that the worker started:
+
+   ```bash
+   kubectl -n okareo logs -l app.kubernetes.io/component=services --tail=-1 \
+     | grep "Task listener started" | grep evaluation_jobs
+   ```
+
+   The line proves only that the worker started with the simulation queue in its list.
+   It does not prove that Redis, the runner address or the token work.
+
+## Upgrade notes
+
+- If a Target has a credential and you upgrade from a backend (services image) older than v0.0.31,
+  set the encryption keys before you upgrade. Without them the backend does not start.
+  See [Targets with a credential](#targets-with-a-credential).
+- A simulation that was started before the upgrade can stay in progress and never finish.
+  If it does not finish after the upgrade, start it again.
+- The upgrade does not change your values file. If its `modelConfig.modelJson` uses `provider` and `model_name`,
+  change it to the new shape. `examples/okareo-values.example.yaml` shows the new shape.
+- Names set through `services.extraEnvFrom` do not override the chart's own entries.
+  Use `services.extraEnv` to override them.
+
 ## SSO configuration (OIDC)
 
 Enable SSO by setting auth mode to `sso` in both services and frontend env.
+
+**Warning: with SSO, delete `"token"` from `config.frontendTenantsJson`.** If the token stays, the app lets in every visitor as an Admin, without SSO.
+With SSO, you do not need an airgap token. Use this line in your values file:
+
+```yaml
+config:
+  frontendTenantsJson: '[{"id":"<TENANT_ID>","name":"<DISPLAY_NAME>"}]'
+```
+
+**Required: if the install ran without SSO before, make a new signing key.** See [Make a new signing key for a move to SSO](#make-a-new-signing-key-for-a-move-to-sso).
 
 Services (required for backend SSO flow):
 
@@ -96,6 +222,7 @@ Services (required for backend SSO flow):
   - `OKAREO_STANDALONE_AUTH_MODE=sso`
   - `SSO_ISSUER_URL=<oidc issuer url>`
   - `SSO_CLIENT_ID=<oidc client id>`
+  - `SSO_COOKIE_DOMAIN=<parent domain>`: required when the app and the API have different hostnames. For `app.example.com` and `api.example.com`, use `example.com`. Without it, sign-in does not complete.
   - Optional: `SSO_SCOPES`, `SSO_SESSION_MAX_SEC`, `SSO_ALLOWED_CLAIM`, `SSO_ALLOWED_VALUES`
 - Provide `SSO_CLIENT_SECRET` from secret source:
   - `secretKeyRef` mode: set `secrets.ssoClientSecret` (or include `SSO_CLIENT_SECRET` in `secrets.existingSecretName`)
@@ -117,6 +244,8 @@ services:
       value: https://<OIDC_ISSUER_URL>
     - name: SSO_CLIENT_ID
       value: <OIDC_CLIENT_ID>
+    - name: SSO_COOKIE_DOMAIN
+      value: example.com
     - name: SSO_SCOPES
       value: openid email profile
 
@@ -126,11 +255,50 @@ frontend:
       value: sso
 ```
 
+### Make a new signing key for a move to SSO
+
+If the install ran without SSO before, these steps are required.
+The old airgap token still gives an Admin session without sign-in, also after you delete `"token"` from the values file.
+It works until it expires or the signing key changes.
+
+**Warning: a new signing key stops all API tokens and all browser sessions.** Tell your SDK and CI users before you start.
+
+1. Make the new key. Keep your tenant ID.
+
+   ```bash
+   export OKAREO_JWT_PRIVATE_KEY="$(openssl genrsa 2048 | openssl base64 -A)"
+   ```
+
+2. Put the new key and the client secret in the app Secret before you run `helm upgrade`. Without `SSO_CLIENT_SECRET`, the backend pod does not start.
+
+   **Warning: do not apply the example Secret file again.** It replaces the database password that the install uses now.
+
+   - If you made the Secret, change only these two keys. Use the same shell as in step 1:
+
+     ```bash
+     kubectl -n okareo patch secret okareo-app-secrets --type merge \
+       -p '{"stringData":{"OKAREO_JWT_PRIVATE_KEY":"'"${OKAREO_JWT_PRIVATE_KEY:?make the new key first}"'","SSO_CLIENT_SECRET":"<SSO_CLIENT_SECRET>"}}'
+     ```
+
+     If you make the Secret from a file or a key vault, change the two values there too. If you do not, the next update puts the old key back.
+   - If the chart makes the Secret, set `secrets.okareoJwtPrivateKey` and `secrets.ssoClientSecret` in your values file.
+   - In `envFile` mode, change the two values in the mounted env file.
+
+3. Run `helm upgrade` with the SSO settings above, for each release that runs the backend or the frontend. The pods restart, because the SSO settings change them.
+   If you change the Secret after the upgrade, restart the backend Deployment.
+4. Tell each person to clear the browser cookies for the app address. Then sign in with SSO.
+5. Make new API tokens in **Settings > API Tokens**. Give them to your SDK and CI users.
+
+For the full steps, see https://docs.okareo.com/standalone/sso#make-a-new-signing-key.
+
 ## Enterprise networking and security knobs
 
 The chart supports optional enterprise-focused controls for ingress/header handling,
 egress proxying, custom CA trust, and CORS env configuration.
 
+- API ingress paths:
+  - `ingress.services.hosts[].paths` publishes `/v0`, `/v1`, `/docs` and `/openapi.json` by default.
+  - The default does not publish `/internal`, because only calls inside the cluster need it. The path `/` publishes it.
 - Ingress buffer tuning:
   - `ingress.bufferTuning.enabled=true`
   - `ingress.bufferTuning.proxyBufferSize`
@@ -143,7 +311,7 @@ egress proxying, custom CA trust, and CORS env configuration.
 - Egress proxy env injection:
   - `proxy.enabled=true`
   - `proxy.httpProxy`, `proxy.httpsProxy`, `proxy.noProxy`
-  - `proxy.includeLowercase=true` (also sets `no_proxy`)
+  - `proxy.includeLowercase=true` (also sets `no_proxy` on the frontend; the backend always gets both names)
   - `proxy.components.services`, `proxy.components.frontend`
 - Custom CA bundle mount:
   - `customCa.enabled=true`
